@@ -7,7 +7,8 @@ All data-layer concerns for the Herzliya surf app:
 - Feature-engineering helpers shared by the session-logging and forecast
   paths (wave energy, degrees off optimal, mixed-swell penalty, hour/weekend
   extraction).
-- CSV storage + schema migration for logged sessions.
+- Session storage: Postgres (Supabase) when configured, else a local CSV
+  with schema migration.
 - Open-Meteo Marine + Weather API calls (historical point lookups for
   logging, and the rolling 7-day forecast used by the dashboard).
 
@@ -192,31 +193,151 @@ def ensure_csv_schema(path: str = CSV_PATH) -> None:
 
 
 @st.cache_data(max_entries=4, show_spinner=False)
-def _read_sessions_cached(path: str, _mtime: float, _size: int) -> pd.DataFrame:
+def _read_sessions_cached(path: str, mtime: float, size: int) -> pd.DataFrame:
+    # NOTE: mtime/size must NOT start with "_" -- Streamlit excludes
+    # underscore-prefixed arguments from the cache key, which made the cache
+    # ignore file changes and keep serving the old sessions.
     ensure_csv_schema(path)
     return pd.read_csv(path)
 
 
-def load_sessions(path: str = CSV_PATH) -> pd.DataFrame:
-    """
-    Read all logged sessions from the CSV (empty DataFrame if none yet).
-
-    Cached on the file's modification time + size, so reruns don't touch the
-    disk, but any change to the file (a newly logged session, a manual edit)
-    is picked up immediately.
-    """
+def _load_sessions_csv(path: str = CSV_PATH) -> pd.DataFrame:
     if not os.path.exists(path):
         ensure_csv_schema(path)
     stat = os.stat(path)
     return _read_sessions_cached(path, stat.st_mtime, stat.st_size)
 
 
-def append_session(row: dict, path: str = CSV_PATH) -> None:
-    """Append a single logged session row to the CSV."""
+def _append_session_csv(row: dict, path: str = CSV_PATH) -> None:
     ensure_csv_schema(path)
     pd.DataFrame([row], columns=CSV_COLUMNS).to_csv(
         path, mode="a", header=False, index=False
     )
+
+
+# ---------------------------------------------------------------------------
+# 1b. Postgres storage (Supabase) -- used automatically when a database URL
+#     is configured, so sessions logged on the live app survive restarts.
+#
+#     Configure in .streamlit/secrets.toml (locally) or in the app's Secrets
+#     on Streamlit Cloud:
+#
+#         [database]
+#         url = "postgresql://postgres.xxxx:PASSWORD@aws-0-...pooler.supabase.com:5432/postgres"
+#
+#     Without it, the app falls back to the local CSV exactly as before.
+# ---------------------------------------------------------------------------
+SESSIONS_TABLE = "surf_sessions"
+
+_CREATE_TABLE_SQL = f"""
+CREATE TABLE IF NOT EXISTS {SESSIONS_TABLE} (
+    id                  BIGSERIAL PRIMARY KEY,
+    date                DATE NOT NULL,
+    hour                TEXT NOT NULL,
+    beach_name          TEXT NOT NULL,
+    wave_height         DOUBLE PRECISION,
+    wave_period         DOUBLE PRECISION,
+    wave_direction      DOUBLE PRECISION,
+    wind_speed          DOUBLE PRECISION,
+    wind_direction      DOUBLE PRECISION,
+    wind_gusts          DOUBLE PRECISION,
+    tide                DOUBLE PRECISION,
+    wave_energy         DOUBLE PRECISION,
+    swell_trend_3h      DOUBLE PRECISION,
+    mixed_swell_penalty DOUBLE PRECISION,
+    degrees_off_optimal DOUBLE PRECISION,
+    hour_of_day         INTEGER,
+    is_weekend          INTEGER,
+    my_score            DOUBLE PRECISION NOT NULL,
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT now()
+)
+"""
+
+
+def _database_url():
+    """Postgres URL from Streamlit secrets ([database] url) or SURF_DB_URL."""
+    url = None
+    try:
+        url = st.secrets["database"]["url"]
+    except Exception:
+        url = os.environ.get("SURF_DB_URL")
+    if not url:
+        return None
+    # SQLAlchemy wants an explicit driver name.
+    if url.startswith("postgres://"):
+        url = "postgresql://" + url[len("postgres://"):]
+    if url.startswith("postgresql://"):
+        url = "postgresql+psycopg2://" + url[len("postgresql://"):]
+    return url
+
+
+def using_database() -> bool:
+    return _database_url() is not None
+
+
+@st.cache_resource(show_spinner=False)
+def _engine(url: str):
+    """One shared connection pool; creates the table and seeds it once."""
+    from sqlalchemy import create_engine, text
+
+    engine = create_engine(url, pool_pre_ping=True, pool_size=2, max_overflow=2)
+    with engine.begin() as conn:
+        conn.execute(text(_CREATE_TABLE_SQL))
+        count = conn.execute(text(f"SELECT COUNT(*) FROM {SESSIONS_TABLE}")).scalar()
+
+    # First run against an empty table: import the sessions from the CSV that
+    # ships with the repo, so the model starts with the full history.
+    if count == 0 and os.path.exists(CSV_PATH):
+        seed_df = pd.read_csv(CSV_PATH).reindex(columns=CSV_COLUMNS)
+        seed_df = seed_df.dropna(subset=["date", "hour", "beach_name", "my_score"])
+        if not seed_df.empty:
+            seed_df.to_sql(SESSIONS_TABLE, engine, if_exists="append", index=False)
+    return engine
+
+
+@st.cache_data(ttl=600, show_spinner=False)
+def _load_sessions_db(url: str) -> pd.DataFrame:
+    engine = _engine(url)
+    cols = ", ".join(CSV_COLUMNS)
+    df = pd.read_sql(f"SELECT {cols} FROM {SESSIONS_TABLE} ORDER BY date, hour", engine)
+    df["date"] = df["date"].astype(str)
+    return df
+
+
+def _append_session_db(row: dict, url: str) -> None:
+    engine = _engine(url)
+    pd.DataFrame([row], columns=CSV_COLUMNS).to_sql(
+        SESSIONS_TABLE, engine, if_exists="append", index=False
+    )
+    _load_sessions_db.clear()  # next load_sessions() sees the new row
+
+
+# ---------------------------------------------------------------------------
+# Public storage API (used by surf_app.py) -- picks DB or CSV automatically.
+# ---------------------------------------------------------------------------
+def load_sessions(path: str = CSV_PATH) -> pd.DataFrame:
+    """
+    Read all logged sessions: from Postgres when a database URL is
+    configured, otherwise from the local CSV (cached on its mtime + size).
+    """
+    url = _database_url()
+    if url:
+        return _load_sessions_db(url)
+    return _load_sessions_csv(path)
+
+
+def append_session(row: dict, path: str = CSV_PATH) -> None:
+    """Save one logged session to Postgres (if configured) or the CSV."""
+    url = _database_url()
+    if url:
+        _append_session_db(row, url)
+    else:
+        _append_session_csv(row, path)
+
+
+def storage_description() -> str:
+    """Short label for the UI showing where sessions are stored."""
+    return "מסד נתונים (Supabase)" if using_database() else f"קובץ: {CSV_PATH}"
 
 
 # ---------------------------------------------------------------------------

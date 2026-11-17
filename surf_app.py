@@ -58,6 +58,7 @@ from data_handler import (
     compute_hour_of_day_and_weekend,
     load_sessions,
     append_session,
+    storage_description,
     fetch_session_conditions,
     fetch_upcoming_forecast,
 )
@@ -488,7 +489,7 @@ with st.sidebar:
 
     sessions_df = load_sessions()
     existing_sessions = sessions_df
-    st.caption(f"קובץ: `{CSV_PATH}`")
+    st.caption(storage_description())
     st.metric("סה\"כ גלישות מתועדות", len(existing_sessions))
     if len(existing_sessions) > 0:
         with st.expander("צפה בכל הגלישות"):
