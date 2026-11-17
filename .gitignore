@@ -1,0 +1,18 @@
+# --- Private data: never upload ---
+_chat.txt
+*.docx
+.streamlit/secrets.toml
+.env
+
+# --- Backups / old versions ---
+*.bak
+my_sessions_herzliya.before_backfill_*.csv
+_backup_before_optimization/
+
+# --- Local tool & system files ---
+.claude/
+__pycache__/
+*.pyc
+desktop.ini
+.idea/
+קוד cmd.txt

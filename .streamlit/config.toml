@@ -1,0 +1,12 @@
+[client]
+# Hide Streamlit's options menu (top right), which includes its built-in
+# Light/Dark theme switch -- the app has a single ocean-blue / neon-lime look.
+toolbarMode = "minimal"
+
+[theme]
+# Lock Streamlit's native widgets (inputs, selects, date picker) to the dark
+# base so they match the ocean-blue backdrop.
+base = "dark"
+# Brand accent for Streamlit's built-in widget chrome (slider track, toggle,
+# focus rings, checkboxes): the neon-lime ACCENT from styles.get_theme().
+primaryColor = "#DEFF9A"

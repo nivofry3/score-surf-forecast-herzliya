@@ -1,0 +1,8 @@
+streamlit>=1.51
+pandas
+numpy
+scikit-learn>=1.4
+requests
+plotly
+pydeck
+anthropic
