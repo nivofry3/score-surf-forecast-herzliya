@@ -225,10 +225,26 @@ def _build_css(theme: dict) -> str:
         -webkit-backdrop-filter: blur(var(--blur)) saturate(140%);
         transition: background-color var(--dur-theme) var(--ease-out), border-color var(--dur-theme) var(--ease-out);
     }}
+    /* With the page in RTL, a collapsed sidebar is shifted the wrong way and
+       its squeezed content showed as a narrow strip of vertical text over the
+       page (mostly visible on phones). Hide it completely while collapsed. */
+    section[data-testid="stSidebar"][data-collapsed="true"] {{
+        visibility: hidden;
+        overflow: hidden;
+        border: none;
+    }}
     section[data-testid="stSidebar"] * {{
         color: {TEXT} !important;
-        font-family: 'Outfit', sans-serif;
         transition: color var(--dur-theme) var(--ease-out);
+    }}
+    /* Text font for the sidebar -- but NOT for Streamlit's icon glyphs:
+       overriding their font turned icons into raw names such as
+       "keyboard_arrow_down" (expander arrow, sidebar collapse button). */
+    section[data-testid="stSidebar"] *:not([data-testid="stIconMaterial"]) {{
+        font-family: 'Outfit', sans-serif;
+    }}
+    [data-testid="stIconMaterial"] {{
+        font-family: 'Material Symbols Rounded' !important;
     }}
 
     /* ---- Buttons: neon-lime, large touch targets ------------------------ */
@@ -603,6 +619,10 @@ def _build_css(theme: dict) -> str:
 
     /* ---- 7-day forecast matrix (horizontally scrollable on mobile) ------ */
     .sd-matrix-wrap {{
+        /* LTR scroll container: the table itself is LTR (hours, then today,
+           then the next days), so the scroll must start at the LEFT edge.
+           Inherited RTL made phones open the matrix on the LAST day. */
+        direction: ltr;
         overflow-x: auto;
         -webkit-overflow-scrolling: touch;   /* momentum scroll on iOS */
         padding: 0.6rem;
@@ -641,6 +661,7 @@ def _build_css(theme: dict) -> str:
         position: sticky;
         left: 0;                              /* keep hour labels pinned while scrolling */
         background: {PANEL};
+        box-shadow: -6px 0 0 {PANEL}, 6px 0 0 {PANEL};  /* hide cells peeking through the gaps */
         z-index: 1;
     }}
     table.sd-matrix td {{
@@ -657,6 +678,7 @@ def _build_css(theme: dict) -> str:
     table.sd-matrix td .sd-height {{ display: block; font-size: 0.72rem; opacity: 0.85; font-weight: 500; }}
 
     .sd-legend {{
+        direction: rtl;
         display: flex;
         gap: 1.2rem;
         margin-top: 0.9rem;
@@ -914,6 +936,21 @@ def _build_css(theme: dict) -> str:
             flex: 1 1 100% !important;
             width: 100% !important;
             min-width: 100% !important;
+        }}
+
+        /* Metric cards are short: show them two per row instead of one. */
+        div[data-testid="stHorizontalBlock"]:has(.sd-metric-card) > div[data-testid="stColumn"],
+        div[data-testid="stHorizontalBlock"]:has(.sd-metric-card) > div[data-testid="column"] {{
+            flex: 1 1 calc(50% - 0.6rem) !important;
+            width: calc(50% - 0.6rem) !important;
+            min-width: calc(50% - 0.6rem) !important;
+        }}
+
+        /* Day navigation: "back to overview" full width, prev/next side by side. */
+        div[data-testid="stHorizontalBlock"]:has(.st-key-nav_prev) > div[data-testid="stColumn"]:not(:first-child) {{
+            flex: 1 1 calc(50% - 0.6rem) !important;
+            width: calc(50% - 0.6rem) !important;
+            min-width: calc(50% - 0.6rem) !important;
         }}
 
         .sd-card {{ padding: 1rem 1.05rem; }}

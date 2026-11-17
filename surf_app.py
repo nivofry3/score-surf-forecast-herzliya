@@ -98,7 +98,7 @@ st.set_page_config(
     page_title="חיזוי גלישה - הרצליה | Pro Dashboard",
     page_icon="🌊",
     layout="wide",
-    initial_sidebar_state="expanded",
+    initial_sidebar_state="auto",  # open on desktop, collapsed on phones
 )
 
 # ---------------------------------------------------------------------------
