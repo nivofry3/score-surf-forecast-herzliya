@@ -97,8 +97,13 @@ def _base_layout(fig, c, height):
             font=dict(family="Outfit, sans-serif", color=c["text"], size=12),
         ),
         showlegend=False,
+        # Touch-friendly: no drag-to-zoom. On phones a vertical swipe over a
+        # chart used to zoom into it instead of scrolling the page.
+        dragmode=False,
     )
     fig.update_xaxes(
+        fixedrange=True,
+        tickangle=0,
         showgrid=False, showline=False, zeroline=False,
         tickfont=dict(size=11, color=c["muted"]),
         hoverformat="%d/%m · %H:%M",
@@ -106,11 +111,21 @@ def _base_layout(fig, c, height):
         spikethickness=1, spikedash="solid", spikecolor=c["spike"],
     )
     fig.update_yaxes(
+        fixedrange=True,
         showgrid=True, gridcolor=c["grid"], gridwidth=1, griddash="solid",
         showline=False, zeroline=False, rangemode="tozero",
         tickfont=dict(size=11, color=c["muted"]),
         automargin=False, ticklabelstandoff=6,
     )
+
+
+def _hour_ticks(fig, labels, max_ticks: int = 6):
+    """Show every n-th hour label (e.g. 06:00, 09:00 ...) so they fit flat on a phone."""
+    labels = list(labels)
+    if not labels:
+        return
+    step = max(1, -(-len(labels) // max_ticks))  # ceil division
+    fig.update_xaxes(tickmode="array", tickvals=labels[::step], ticktext=labels[::step])
 
 
 def _panel_title(fig, text, color, c, yref):
@@ -190,10 +205,10 @@ def score_and_wave_figure(x, scores, waves, theme: dict, *, multi_day: bool = Fa
         noon = midnights + pd.Timedelta(hours=12)
         fig.update_xaxes(
             tickvals=list(noon),
-            ticktext=[f"{heb_days[d.weekday()]} {d.strftime('%d/%m')}" for d in noon],
+            ticktext=[f"{heb_days[d.weekday()]}<br>{d.strftime('%d/%m')}" for d in noon],
         )
     else:
-        fig.update_xaxes(nticks=12)
+        _hour_ticks(fig, list(x))
 
     return fig
 
@@ -240,7 +255,7 @@ def wind_figure(hours, wind_speed, wind_gusts, theme: dict) -> go.Figure:
         margin=dict(l=44, r=8, t=40, b=8),
     )
     fig.update_yaxes(nticks=5)
-    fig.update_xaxes(nticks=12)
+    _hour_ticks(fig, hours)
     return fig
 
 
