@@ -80,6 +80,7 @@ from charts import (
     compass_hebrew,
 )
 from wind_map_component import wind_map
+from hour_slider_component import hour_slider
 from styles import (
     TIER_STYLES,
     score_tier,
@@ -157,8 +158,8 @@ def render_wind_map(day_df, spot_key: str, spot_hebrew: str, theme: dict, is_tod
 
     with st.container(key="sd-chart-day-windmap"):
         chart_header("מאיפה נושבת הרוח?", f"{spot_hebrew} · גררו את הסרגל לבחירת שעה · החץ מראה מאיפה הרוח מגיעה ולאן היא נושבת")
-        hour = st.select_slider(
-            "שעה", options=hours, value=default_hour, label_visibility="collapsed",
+        hour = hour_slider(
+            hours, default_hour,
             key=f"windmap_hour_{day_df['timestamp'].iloc[0][:10]}",
         )
         row = day_df.loc[day_df["hour_label"] == hour].iloc[0]
@@ -191,6 +192,140 @@ def render_wind_map(day_df, spot_key: str, spot_hebrew: str, theme: dict, is_tod
             is_day=False,
             key="wind_map",
         )
+
+
+# ---------------------------------------------------------------------------
+# "Now" mini dashboard (overview, top of page)
+#   One card that replaces the 7 separate metric cards: the current score
+#   with a gauge, the sea conditions right now, and a 24-hour strip that
+#   answers "when was / will be the best time to surf today?".
+# ---------------------------------------------------------------------------
+DAYLIGHT_HOURS = (5, 18)   # only these hours count as "best time to surf"
+_TIER_NAME = {"elite": "אש", "good": "עובד", "meh": "בינוני", "flat": "שטוח", "na": "—"}
+_TIER_RING = {"elite": "#DEFF9A", "good": "#b5e37a", "meh": "#7f9bd6", "flat": "#5d6d93", "na": "#5d6d93"}
+_WIND_SHORT = {"onshore": "מהים", "offshore": "מהיבשה", "cross": "מהצד"}
+
+
+def _hours_phrase(delta: int) -> str:
+    if delta == 1:
+        return "בעוד שעה"
+    if delta == 2:
+        return "בעוד שעתיים"
+    return f"בעוד {delta} שעות"
+
+
+def render_now_dashboard(forecast_df, now_row, spot_key: str) -> None:
+    spot = HERZLIYA_SPOTS[spot_key]
+    now_h = int(str(now_row["timestamp"])[11:13])
+    score = float(now_row["predicted_score"])
+    tier = score_tier(score)
+    ring = _TIER_RING[tier]
+
+    # --- gauge -------------------------------------------------------------
+    circ = 2 * 3.14159 * 34
+    dash = max(0.0, min(10.0, score)) / 10 * circ
+    gauge = (
+        f'<svg class="sd-now-gauge" viewBox="0 0 84 84" aria-hidden="true">'
+        f'<circle cx="42" cy="42" r="34" class="sd-now-gauge-bg"/>'
+        f'<circle cx="42" cy="42" r="34" class="sd-now-gauge-fg" style="stroke:{ring};'
+        f'stroke-dasharray:{dash:.1f} {circ:.1f}"/></svg>'
+        f'<div class="sd-now-score"><span>{score:.1f}</span><small>/10</small></div>'
+    )
+
+    # --- swell trend chip ---------------------------------------------------
+    trend = float(now_row["swell_trend_3h"])
+    if trend > 0.05:
+        trend_html = f'<span class="sd-now-chip sd-up">▲ הים עולה {abs(trend):.2f} מ\' ב-3 שעות</span>'
+    elif trend < -0.05:
+        trend_html = f'<span class="sd-now-chip sd-down">▼ הים יורד {abs(trend):.2f} מ\' ב-3 שעות</span>'
+    else:
+        trend_html = '<span class="sd-now-chip">● הים יציב</span>'
+
+    # --- conditions right now -----------------------------------------------
+    rel_key, _ = wind_relative_to_shore(float(now_row["wind_direction"]), spot["optimal_swell_direction"])
+    tide = now_row["tide"]
+    tide_txt = "—" if tide != tide else f'<bdi dir="ltr">{float(tide):+.2f}</bdi> מ\''   # NaN-safe
+    stats = [
+        ("fa-solid fa-water", "גל", f"{now_row['wave_height']:.1f} מ'", f"מחזור {now_row['wave_period']:.0f} שנ'"),
+        ("fa-solid fa-compass", "כיוון גל", compass_hebrew(now_row["wave_direction"]), f"{now_row['degrees_off_optimal']:.0f}° מהאידיאלי"),
+        ("fa-solid fa-wind", "רוח", f"{now_row['wind_speed']:.0f} קשר", _WIND_SHORT[rel_key]),
+        ("fa-solid fa-gauge-high", "משבים", f"{now_row['wind_gusts']:.0f} קשר", ""),
+        ("fa-solid fa-arrows-up-down", "גאות", tide_txt, ""),
+        ("fa-solid fa-bolt", "אנרגיה", f"{now_row['wave_energy']:.0f}", "H²×T"),
+    ]
+    stats_html = "".join(
+        f'<div class="sd-now-stat"><div class="sd-now-k"><i class="{icon}"></i>{k}</div>'
+        f'<div class="sd-now-v">{v}</div>' + (f'<div class="sd-now-s">{sub}</div>' if sub else "") + "</div>"
+        for icon, k, v, sub in stats
+    )
+
+    # --- today: best time + 24h strip ---------------------------------------
+    day = forecast_df[forecast_df["timestamp"].str.startswith(date.today().isoformat())].copy()
+    day["h"] = day["timestamp"].str[11:13].astype(int)
+    light = day[(day["h"] >= DAYLIGHT_HOURS[0]) & (day["h"] <= DAYLIGHT_HOURS[1])]
+    best = light.loc[light["predicted_score"].idxmax()] if not light.empty else None
+    left = light[light["h"] >= now_h]
+    best_left = left.loc[left["predicted_score"].idxmax()] if not left.empty else None
+
+    if best is None:
+        verdict = "אין עדיין תחזית להיום."
+    elif int(best["h"]) == now_h:
+        verdict = (f'<b>עכשיו זה הזמן!</b> זו השעה הכי טובה היום '
+                   f'<span class="sd-now-pill">{best["predicted_score"]:.1f}</span>')
+    elif int(best["h"]) > now_h:
+        verdict = (f'השעה הכי טובה היום: <b>{int(best["h"]):02d}:00</b> '
+                   f'<span class="sd-now-pill">{best["predicted_score"]:.1f}</span> · {_hours_phrase(int(best["h"]) - now_h)}')
+    else:
+        verdict = (f'השעה הכי טובה היום הייתה <b>{int(best["h"]):02d}:00</b> '
+                   f'<span class="sd-now-pill">{best["predicted_score"]:.1f}</span>')
+        if best_left is not None and int(best_left["h"]) != now_h:
+            verdict += (f'<br>מה שנשאר: <b>{int(best_left["h"]):02d}:00</b> '
+                        f'<span class="sd-now-pill">{best_left["predicted_score"]:.1f}</span>')
+        elif best_left is not None:
+            verdict += f'<br>מה שנשאר היום — עכשיו זה הכי טוב <span class="sd-now-pill">{score:.1f}</span>'
+        else:
+            verdict += "<br>האור נגמר להיום — שווה להציץ במחר במטריצה למטה."
+
+    best_h = int(best["h"]) if best is not None else -1
+    bars = ""
+    for _, r in day.iterrows():
+        h, sc = int(r["h"]), float(r["predicted_score"])
+        cls = ["sd-now-bar"]
+        if not (DAYLIGHT_HOURS[0] <= h <= DAYLIGHT_HOURS[1]):
+            cls.append("sd-night")
+        if h < now_h:
+            cls.append("sd-past")
+        if h == now_h:
+            cls.append("sd-is-now")
+        if h == best_h:
+            cls.append("sd-is-best")
+        height = max(8.0, min(100.0, sc * 10))
+        bars += (f'<div class="{" ".join(cls)}" title="{h:02d}:00 · {sc:.1f}">'
+                 f'<span style="height:{height:.0f}%;background:{_TIER_RING[score_tier(sc)]}"></span></div>')
+    ticks = "".join(f'<span style="left:{h / 23 * 100:.2f}%">{h:02d}</span>' for h in (0, 6, 12, 18, 23))
+
+    st.markdown(
+        flatten_html(f"""
+        <div class="sd-now">
+            <div class="sd-now-top">
+                <div class="sd-now-gauge-wrap">{gauge}</div>
+                <div class="sd-now-head">
+                    <div class="sd-now-title">מצב הים עכשיו · {now_h:02d}:00</div>
+                    <div class="sd-now-tier" style="color:{ring}">{_TIER_NAME[tier]}</div>
+                    <div class="sd-now-chips">{trend_html}</div>
+                </div>
+            </div>
+            <div class="sd-now-grid">{stats_html}</div>
+            <div class="sd-now-today">
+                <div class="sd-now-verdict"><i class="fa-solid fa-trophy"></i><div>{verdict}</div></div>
+                <div class="sd-now-strip" dir="ltr">{bars}</div>
+                <div class="sd-now-ticks" dir="ltr">{ticks}</div>
+                <div class="sd-now-legend">כל עמודה = שעה היום · גובה = ציון חזוי · מסומנות: עכשיו ★ הכי טוב · שעות חושך מעומעמות</div>
+            </div>
+        </div>
+        """),
+        unsafe_allow_html=True,
+    )
 
 
 MATRIX_HOURS = ["06:00", "08:00", "10:00", "14:00", "18:00"]
@@ -320,6 +455,7 @@ export default function () {
 )
 
 
+
 def _go_to_day(day: int) -> None:
     """Nav-button callback: 0 = overview, 1..MATRIX_DAYS = that day's detail view."""
     st.session_state.selected_day = max(0, min(MATRIX_DAYS, int(day)))
@@ -431,14 +567,21 @@ with st.sidebar:
         )
         session_date = st.date_input("תאריך", value=date.today(), max_value=date.today())
         session_hour = st.time_input("שעה", value=dt_time(hour=8, minute=0))
-        my_score_input = st.slider("הציון שלי (1-10)", min_value=1, max_value=10, value=7)
+        # Pills instead of st.slider: easier to tap on a phone, and Streamlit's
+        # slider thumb is mirrored on Hebrew-language browsers.
+        my_score_input = st.pills(
+            "הציון שלי (1-10)", options=list(range(1, 11)), default=7,
+            selection_mode="single", key="log_score",
+        )
 
         log_clicked = st.form_submit_button("💾 שמור גלישה", type="primary", width="stretch")
 
     log_spot_key = SPOT_HEBREW_TO_ENGLISH[log_spot_hebrew]
     log_spot = HERZLIYA_SPOTS[log_spot_key]
 
-    if log_clicked:
+    if log_clicked and my_score_input is None:
+        st.error("בחרו ציון בין 1 ל-10 לפני השמירה.")
+    elif log_clicked:
         date_str = session_date.strftime("%Y-%m-%d")
         hour_str = f"{session_hour.hour:02d}:00"
 
@@ -732,34 +875,8 @@ else:
 
             st.stop()
 
-        # --- Trend badge ------------------------------------------------------
-        trend_value = float(now_row["swell_trend_3h"])
-        if trend_value > 0.05:
-            badge_class, badge_text = "sd-trend-up", f"📈 הים במגמת עלייה (+{trend_value:.2f} מ' ב-3 שעות)"
-        elif trend_value < -0.05:
-            badge_class, badge_text = "sd-trend-down", f"📉 הים במגמת ירידה ({trend_value:.2f} מ' ב-3 שעות)"
-        else:
-            badge_class, badge_text = "sd-trend-flat", "⚖️ הים יציב"
-        st.markdown(f'<span class="sd-trend-badge {badge_class}">{badge_text}</span>', unsafe_allow_html=True)
-
-        # --- Headline metrics ---------------------------------------------------
-        m1, m2, m3, m4 = st.columns(4)
-        with m1:
-            render_metric_card("fa-solid fa-bullseye", "ציון חזוי — עכשיו", f"{now_row['predicted_score']} / 10")
-        with m2:
-            render_metric_card("fa-solid fa-water", "גובה גל", f"{now_row['wave_height']:.1f} מ'")
-        with m3:
-            render_metric_card("fa-solid fa-compass", "סטייה מהזווית האופטימלית", f"{now_row['degrees_off_optimal']:.0f}°")
-        with m4:
-            render_metric_card("fa-solid fa-wind", "רוח", f"{now_row['wind_speed']:.0f} קשר")
-
-        m5, m6, m7 = st.columns(3)
-        with m5:
-            render_metric_card("fa-solid fa-bolt", "אנרגיית גל", f"{now_row['wave_energy']:.0f}")
-        with m6:
-            render_metric_card("fa-solid fa-gauge-high", "משבי רוח", f"{now_row['wind_gusts']:.0f} קשר")
-        with m7:
-            render_metric_card("fa-solid fa-arrows-up-down", "מפלס גאות", f"{now_row['tide']:.2f} מ'")
+        # --- Mini dashboard: the sea right now + best time today ---------------
+        render_now_dashboard(forecast_df, now_row, predict_spot_key)
 
         st.write("")
 

@@ -196,7 +196,13 @@ def _build_css(theme: dict) -> str:
         transition: background-color var(--dur-theme) var(--ease-out), color var(--dur-theme) var(--ease-out);
     }}
 
-    header[data-testid="stHeader"] {{ background: transparent; }}
+    /* Frosted header: on phones the page scrolls UNDER Streamlit's top bar,
+       and with a transparent bar the content and toolbar icons overlapped. */
+    header[data-testid="stHeader"] {{
+        background: {BG}d9;   /* BG at ~85% opacity */
+        backdrop-filter: blur(10px);
+        -webkit-backdrop-filter: blur(10px);
+    }}
     #MainMenu {{ visibility: hidden; }}
 
     /* Shared glassmorphism surface: semi-transparent fill, deep blur, hairline
@@ -246,6 +252,20 @@ def _build_css(theme: dict) -> str:
     [data-testid="stIconMaterial"] {{
         font-family: 'Material Symbols Rounded' !important;
     }}
+
+    /* Score pills (log form): the picked score lights up neon-lime. */
+    section[data-testid="stSidebar"] .st-key-log_score button[aria-pressed="true"],
+    section[data-testid="stSidebar"] .st-key-log_score button[aria-checked="true"] {{
+        background: {ACCENT} !important;
+        border-color: {ACCENT} !important;
+        box-shadow: 0 0 12px {ACCENT}66;
+    }}
+    section[data-testid="stSidebar"] .st-key-log_score button[aria-pressed="true"] *,
+    section[data-testid="stSidebar"] .st-key-log_score button[aria-checked="true"] * {{
+        color: {ACCENT_ON} !important;
+        font-weight: 700;
+    }}
+    section[data-testid="stSidebar"] .st-key-log_score button {{ min-width: 2.4rem; }}
 
     /* ---- Buttons: neon-lime, large touch targets ------------------------ */
     .stButton button, .stFormSubmitButton button,
@@ -697,6 +717,93 @@ def _build_css(theme: dict) -> str:
         vertical-align: middle;
     }}
 
+    /* ---- "Now" mini dashboard (overview) --------------------------------- */
+    .sd-now {{
+        background: {PANEL_RGBA};
+        border: 1px solid {BORDER};
+        border-radius: 18px;
+        padding: 1.2rem 1.3rem 1rem;
+        margin-bottom: 1.2rem;
+        backdrop-filter: blur(14px);
+        -webkit-backdrop-filter: blur(14px);
+        animation: sd-fade-in-soft 0.5s var(--ease-out) both;
+    }}
+    .sd-now-top {{ display: flex; align-items: center; gap: 1.1rem; }}
+    .sd-now-gauge-wrap {{ position: relative; width: 92px; height: 92px; flex: 0 0 92px; }}
+    .sd-now-gauge {{ width: 100%; height: 100%; transform: rotate(-90deg); }}
+    .sd-now-gauge-bg {{ fill: none; stroke: rgba(130,145,171,0.18); stroke-width: 7; }}
+    .sd-now-gauge-fg {{
+        fill: none; stroke-width: 7; stroke-linecap: round;
+        filter: drop-shadow(0 0 6px rgba(222,255,154,0.35));
+        transition: stroke-dasharray 0.8s var(--ease-out);
+    }}
+    .sd-now-score {{
+        position: absolute; inset: 0;
+        display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1;
+        direction: ltr; font-family: 'JetBrains Mono', monospace; color: {TEXT};
+    }}
+    .sd-now-score span {{ font-size: 1.45rem; font-weight: 700; }}
+    .sd-now-score small {{ font-size: 0.68rem; color: {TEXT_MUTED}; margin-top: 3px; }}
+    .sd-now-head {{ min-width: 0; }}
+    .sd-now-title {{ font-size: 0.85rem; color: {TEXT_MUTED}; letter-spacing: 0.02em; }}
+    .sd-now-tier {{ font-family: 'Syne', sans-serif; font-weight: 800; font-size: 1.7rem; line-height: 1.15; }}
+    .sd-now-chips {{ margin-top: 0.35rem; }}
+    .sd-now-chip {{
+        display: inline-block; padding: 0.2rem 0.65rem; border-radius: 999px;
+        font-size: 0.8rem; font-weight: 600;
+        background: rgba(158,176,201,0.12); color: {TEXT_MUTED}; border: 1px solid {BORDER};
+    }}
+    .sd-now-chip.sd-up {{ background: rgba(222,255,154,0.14); color: {ACCENT}; border-color: {ACCENT}; }}
+    .sd-now-chip.sd-down {{ background: {DANGER_BG}; color: {DANGER}; border-color: {DANGER_BORDER}; }}
+
+    .sd-now-grid {{
+        display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0.55rem;
+        margin: 1.05rem 0 0.95rem;
+    }}
+    .sd-now-stat {{
+        background: rgba(255,255,255,0.03); border: 1px solid {BORDER};
+        border-radius: 12px; padding: 0.55rem 0.7rem; min-width: 0;
+    }}
+    .sd-now-k {{ font-size: 0.75rem; color: {TEXT_MUTED}; white-space: nowrap; }}
+    .sd-now-k i {{ color: {ACCENT}; margin-left: 0.35rem; font-size: 0.75rem; }}
+    .sd-now-v {{
+        font-family: 'JetBrains Mono', monospace; font-weight: 700; font-size: 1.05rem;
+        color: {TEXT}; margin-top: 0.15rem; white-space: nowrap;
+    }}
+    .sd-now-s {{ font-size: 0.7rem; color: {TEXT_MUTED}; margin-top: 0.1rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }}
+
+    .sd-now-today {{ border-top: 1px solid {BORDER}; padding-top: 0.85rem; }}
+    .sd-now-verdict {{ display: flex; gap: 0.6rem; align-items: flex-start; font-size: 0.95rem; color: {TEXT}; line-height: 1.6; }}
+    .sd-now-verdict i {{ color: {ACCENT}; margin-top: 0.3rem; }}
+    .sd-now-verdict b {{ font-family: 'JetBrains Mono', monospace; color: {ACCENT}; }}
+    .sd-now-pill {{
+        display: inline-block; padding: 0 0.45rem; border-radius: 999px; margin: 0 0.15rem;
+        background: rgba(222,255,154,0.14); color: {ACCENT};
+        font-family: 'JetBrains Mono', monospace; font-size: 0.8rem; font-weight: 700;
+    }}
+    .sd-now-strip {{ display: flex; align-items: flex-end; gap: 3px; height: 64px; margin-top: 0.9rem; padding-top: 14px; }}
+    .sd-now-bar {{ position: relative; flex: 1 1 0; height: 100%; display: flex; align-items: flex-end; }}
+    .sd-now-bar span {{ display: block; width: 100%; border-radius: 3px 3px 1px 1px; transition: height 0.6s var(--ease-out); }}
+    .sd-now-bar.sd-night span {{ opacity: 0.25; }}
+    .sd-now-bar.sd-past span {{ filter: saturate(0.5) brightness(0.8); }}
+    .sd-now-bar.sd-is-now span {{ outline: 2px solid {TEXT}; outline-offset: 1px; }}
+    .sd-now-bar.sd-is-now::after {{
+        content: ""; position: absolute; left: 50%; bottom: -7px; transform: translateX(-50%);
+        width: 5px; height: 5px; border-radius: 50%; background: {TEXT};
+    }}
+    .sd-now-bar.sd-is-best::before {{
+        content: "★"; position: absolute; left: 50%; top: -14px; transform: translateX(-50%);
+        font-size: 0.75rem; color: {ACCENT}; text-shadow: 0 0 8px rgba(222,255,154,0.7);
+    }}
+    .sd-now-ticks {{ position: relative; height: 16px; margin-top: 9px; }}
+    .sd-now-ticks span {{
+        position: absolute; transform: translateX(-50%);
+        font-family: 'JetBrains Mono', monospace; font-size: 0.68rem; color: {TEXT_MUTED};
+    }}
+    .sd-now-ticks span:first-child {{ transform: none; }}
+    .sd-now-ticks span:last-child {{ transform: translateX(-100%); }}
+    .sd-now-legend {{ font-size: 0.7rem; color: {TEXT_MUTED}; margin-top: 0.35rem; opacity: 0.8; }}
+
     .sd-trend-badge {{
         display: inline-block;
         padding: 0.5rem 1rem;
@@ -945,6 +1052,16 @@ def _build_css(theme: dict) -> str:
             width: calc(50% - 0.6rem) !important;
             min-width: calc(50% - 0.6rem) !important;
         }}
+
+        /* "Now" dashboard on phones: 3 stats per row, smaller gauge. */
+        .sd-now {{ padding: 1rem 0.95rem 0.85rem; }}
+        .sd-now-grid {{ grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.45rem; }}
+        .sd-now-stat {{ padding: 0.5rem 0.55rem; }}
+        .sd-now-v {{ font-size: 0.95rem; }}
+        .sd-now-gauge-wrap {{ width: 80px; height: 80px; flex-basis: 80px; }}
+        .sd-now-score span {{ font-size: 1.25rem; }}
+        .sd-now-tier {{ font-size: 1.45rem; }}
+        .sd-now-strip {{ gap: 2px; }}
 
         /* Day navigation: "back to overview" full width, prev/next side by side. */
         div[data-testid="stHorizontalBlock"]:has(.st-key-nav_prev) > div[data-testid="stColumn"]:not(:first-child) {{
