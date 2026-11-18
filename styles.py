@@ -1053,6 +1053,23 @@ def _build_css(theme: dict) -> str:
             min-width: calc(50% - 0.6rem) !important;
         }}
 
+        /* Lighter ocean on phones. The desktop backdrop relies on
+           background-attachment: fixed, which phone browsers ignore -- the
+           glows then stretch over the whole (very long) page and the screen
+           shows mostly the darkest navy. Phones get a brighter base and
+           glows sized to the screen instead. Desktop is unchanged. */
+        .stApp {{
+            background:
+                radial-gradient(520px 380px at 88% 0px, rgba(56,140,205,0.42), transparent 70%),
+                radial-gradient(440px 320px at 8% 0px, rgba(222,255,154,0.10), transparent 70%),
+                linear-gradient(180deg, #1a2e5e 0%, #172a57 45%, #19315f 100%) !important;
+            background-attachment: scroll !important;
+        }}
+        header[data-testid="stHeader"] {{ background: rgba(34, 58, 112, 0.78); }}
+        /* keep glass cards distinct on the lighter backdrop */
+        .sd-now, .sd-card, .sd-metric-card,
+        div[class*="st-key-sd-chart"] {{ background: rgba(34, 52, 102, 0.62); }}
+
         /* "Now" dashboard on phones: 3 stats per row, smaller gauge. */
         .sd-now {{ padding: 1rem 0.95rem 0.85rem; }}
         .sd-now-grid {{ grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.45rem; }}
