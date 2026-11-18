@@ -61,6 +61,7 @@ from data_handler import (
     storage_description,
     fetch_session_conditions,
     fetch_upcoming_forecast,
+    describe_fetch_error,
 )
 from model_engine import (
     LLM_MODEL_OPTIONS,
@@ -737,13 +738,19 @@ else:
         build_scored_forecast.clear()
 
     with st.spinner("שולף תחזית 7 ימים מ-Open-Meteo..."):
+        fetch_error = ""
         try:
             forecast_df = build_scored_forecast(predict_spot_key, sessions_df, MATRIX_DAYS)
-        except requests.RequestException:
+        except requests.RequestException as exc:
             forecast_df = None
+            fetch_error = describe_fetch_error(exc)
 
     if forecast_df is None or forecast_df.empty:
-        st.error("לא הצלחנו לשלוף תחזית מ-Open-Meteo כרגע. בדוק/י את חיבור האינטרנט ונסה/י שוב.")
+        st.error(
+            "לא הצלחנו לשלוף תחזית מ-Open-Meteo כרגע. "
+            + (fetch_error + " " if fetch_error else "")
+            + "נסו שוב בעוד רגע עם הכפתור 'רענן תחזית'."
+        )
     else:
         # The forecast starts at 00:00 today -> pick the row for the current
         # hour (timestamps are "YYYY-MM-DDTHH:00" strings, so they sort as text).

@@ -18,6 +18,7 @@ that caching is a data-fetching concern, not a UI concern.
 """
 
 import os
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 
@@ -101,6 +102,51 @@ ISRAELI_WEEKEND_WEEKDAYS = {4, 5}
 # One shared HTTP session -> TCP/TLS connections to Open-Meteo are reused
 # instead of re-handshaking on every request.
 _HTTP = requests.Session()
+
+
+# ---------------------------------------------------------------------------
+# Resilient HTTP: Open-Meteo is free and shared. On Streamlit Cloud many apps
+# share the same outgoing IP, so short "429 Too Many Requests" bursts and slow
+# responses happen. Retry those a few times with a growing pause before giving
+# up, instead of failing on the first hiccup.
+# ---------------------------------------------------------------------------
+_RETRY_STATUS = {429, 500, 502, 503, 504}
+
+
+def _get_json(url: str, params: dict, attempts: int = 4, timeout: int = 20) -> dict:
+    for attempt in range(attempts):
+        last_try = attempt == attempts - 1
+        try:
+            resp = _HTTP.get(url, params=params, timeout=timeout)
+        except (requests.Timeout, requests.ConnectionError):
+            if last_try:
+                raise
+            time.sleep(1.5 * (attempt + 1))
+            continue
+        if resp.status_code in _RETRY_STATUS and not last_try:
+            retry_after = resp.headers.get("Retry-After", "") if hasattr(resp, "headers") else ""
+            wait = float(retry_after) if retry_after.isdigit() else 1.5 * (attempt + 1)
+            time.sleep(min(wait, 8.0))
+            continue
+        resp.raise_for_status()
+        return resp.json()
+    raise requests.RequestException("Open-Meteo: no response")  # not reached
+
+
+def describe_fetch_error(exc: Exception) -> str:
+    """Short Hebrew explanation of why the forecast could not be fetched."""
+    status = getattr(getattr(exc, "response", None), "status_code", None)
+    if status == 429:
+        return "Open-Meteo חוסם זמנית בגלל עומס בקשות (429). בדרך כלל זה עובר תוך כמה דקות."
+    if status is not None and status >= 500:
+        return f"השרת של Open-Meteo מחזיר שגיאה ({status}). כנראה תקלה זמנית אצלם."
+    if status is not None:
+        return f"Open-Meteo החזיר שגיאה {status}."
+    if isinstance(exc, requests.Timeout):
+        return "Open-Meteo לא ענה בזמן (timeout)."
+    if isinstance(exc, requests.ConnectionError):
+        return "אין חיבור ל-Open-Meteo כרגע."
+    return f"שגיאה בשליפה: {type(exc).__name__}"
 
 
 # ---------------------------------------------------------------------------
@@ -385,9 +431,7 @@ def fetch_marine_conditions_with_trend(lat: float, lon: float, date_str: str, ho
         "length_unit": "metric",
     }
     try:
-        resp = _HTTP.get(MARINE_API_URL, params=params, timeout=15)
-        resp.raise_for_status()
-        data = resp.json()
+        data = _get_json(MARINE_API_URL, params)
     except requests.RequestException:
         return None
 
@@ -440,9 +484,7 @@ def fetch_wind_conditions(lat: float, lon: float, date_str: str, hour_str: str):
         "timezone": TIMEZONE,
     }
     try:
-        resp = _HTTP.get(WEATHER_API_URL, params=params, timeout=15)
-        resp.raise_for_status()
-        data = resp.json()
+        data = _get_json(WEATHER_API_URL, params)
     except requests.RequestException:
         return None
 
@@ -502,9 +544,7 @@ def fetch_upcoming_forecast(lat: float, lon: float, forecast_days: int = 7) -> p
     }
 
     def _get_hourly(url, params):
-        resp = _HTTP.get(url, params=params, timeout=15)
-        resp.raise_for_status()
-        return resp.json()["hourly"]
+        return _get_json(url, params)["hourly"]
 
     # Marine + wind requests are independent -> run them in parallel.
     with ThreadPoolExecutor(max_workers=2) as pool:
