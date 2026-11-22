@@ -94,6 +94,29 @@ from styles import (
 
 
 # ---------------------------------------------------------------------------
+# Israel time, always. Streamlit Cloud's servers run on UTC, so a plain
+# datetime.now() there was 2 hours behind Herzliya (12:23 showed as 10:00),
+# while the Open-Meteo forecast is in Israel time. Every "now"/"today" in the
+# app goes through these two helpers.
+# ---------------------------------------------------------------------------
+try:
+    from zoneinfo import ZoneInfo
+    APP_TZ = ZoneInfo("Asia/Jerusalem")
+except Exception:  # no tz database (e.g. Windows without the tzdata package)
+    from datetime import timezone
+    APP_TZ = timezone(timedelta(hours=2))
+
+
+def _now() -> datetime:
+    """Current Israel local time (naive, to match the forecast timestamps)."""
+    return datetime.now(APP_TZ).replace(tzinfo=None)
+
+
+def _today() -> date:
+    return _now().date()
+
+
+# ---------------------------------------------------------------------------
 # Streamlit UI -- "Pro Dashboard" (dark / neon lime, prediction-first)
 # ---------------------------------------------------------------------------
 st.set_page_config(
@@ -152,8 +175,8 @@ def build_scored_forecast(spot_key: str, sessions_df, forecast_days: int):
 def render_wind_map(day_df, spot_key: str, spot_hebrew: str, theme: dict, is_today: bool):
     spot = HERZLIYA_SPOTS[spot_key]
     hours = list(day_df["hour_label"])
-    if is_today and f"{datetime.now().hour:02d}:00" in hours:
-        default_hour = f"{datetime.now().hour:02d}:00"
+    if is_today and f"{_now().hour:02d}:00" in hours:
+        default_hour = f"{_now().hour:02d}:00"
     else:  # another day -> open on that day's best predicted hour
         default_hour = day_df.loc[day_df["predicted_score"].idxmax(), "hour_label"]
 
@@ -261,7 +284,7 @@ def render_now_dashboard(forecast_df, now_row, spot_key: str) -> None:
     )
 
     # --- today: best time + 24h strip ---------------------------------------
-    day = forecast_df[forecast_df["timestamp"].str.startswith(date.today().isoformat())].copy()
+    day = forecast_df[forecast_df["timestamp"].str.startswith(_today().isoformat())].copy()
     day["h"] = day["timestamp"].str[11:13].astype(int)
     light = day[(day["h"] >= DAYLIGHT_HOURS[0]) & (day["h"] <= DAYLIGHT_HOURS[1])]
     best = light.loc[light["predicted_score"].idxmax()] if not light.empty else None
@@ -566,7 +589,7 @@ with st.sidebar:
             options=[HERZLIYA_SPOTS[k]["hebrew"] for k in SPOT_KEYS],
             key="log_spot",
         )
-        session_date = st.date_input("תאריך", value=date.today(), max_value=date.today())
+        session_date = st.date_input("תאריך", value=_today(), max_value=_today())
         session_hour = st.time_input("שעה", value=dt_time(hour=8, minute=0))
         # Pills instead of st.slider: easier to tap on a phone, and Streamlit's
         # slider thumb is mirrored on Hebrew-language browsers.
@@ -754,7 +777,7 @@ else:
     else:
         # The forecast starts at 00:00 today -> pick the row for the current
         # hour (timestamps are "YYYY-MM-DDTHH:00" strings, so they sort as text).
-        current_hour_ts = datetime.now().strftime("%Y-%m-%dT%H:00")
+        current_hour_ts = _now().strftime("%Y-%m-%dT%H:00")
         past_or_now = forecast_df[forecast_df["timestamp"] <= current_hour_ts]
         now_row = past_or_now.iloc[-1] if not past_or_now.empty else forecast_df.iloc[0]
 
@@ -765,7 +788,7 @@ else:
         # =====================================================================
         if st.session_state.selected_day > 0:
             sel = max(1, min(MATRIX_DAYS, int(st.session_state.selected_day)))
-            detail_day = date.today() + timedelta(days=sel - 1)
+            detail_day = _today() + timedelta(days=sel - 1)
             weekday_label = HEB_WEEKDAYS[detail_day.weekday()]
 
             # --- Navigation: Back / Prev / Next ---------------------------------
@@ -864,7 +887,7 @@ else:
 
             render_wind_map(
                 day_df, predict_spot_key, predict_spot_hebrew, theme,
-                is_today=(detail_day == date.today()),
+                is_today=(detail_day == _today()),
             )
 
             # --- Full hourly data table ----------------------------------------
@@ -892,7 +915,7 @@ else:
         st.caption("כל תא: ציון חזוי / גובה גל. הצבע מקודד את איכות הגלישה הצפויה.")
 
         forecast_lookup = forecast_df.set_index("timestamp")
-        today = date.today()
+        today = _today()
 
         header_cells = ""
         for d in range(MATRIX_DAYS):

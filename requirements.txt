@@ -8,3 +8,4 @@ pydeck
 anthropic
 sqlalchemy>=2.0
 psycopg2-binary
+tzdata
