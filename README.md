@@ -4,9 +4,6 @@
 
 This project turns raw marine and weather forecasts into a personal 1–10 surf score for every hour of the coming week, trained only on sessions I logged and rated myself.
 
-> 🔗 **Live demo:** _coming soon_
-> 📄 **Technical write-up:** _coming soon_
-
 ---
 
 ## The problem
@@ -50,15 +47,18 @@ The model roughly **halves the error** compared with the naive baseline.
 - Small personal dataset (50 sessions); one spot (Accadia) has no logged sessions yet.
 - Wind direction is fed in as raw degrees (359° and 1° look far apart). Next step: sin/cos encoding or an onshore/offshore feature.
 - Tree models can't extrapolate beyond the conditions seen in training.
-- Planned: move storage from CSV to Postgres (Supabase), add SQL analysis and an EDA notebook.
+- Planned: SQL analysis queries over the sessions table and an EDA notebook.
 
 ## App
 Built with **Streamlit**: a 7-day × hourly colour-coded forecast matrix, hourly drill-down charts (Plotly), a wind-direction beach map (pydeck), and an optional natural-language surf report written by Claude from the predicted score. The LLM only phrases the report; it doesn't change the score.
 
+## Storage
+Rated sessions are stored in a **Postgres database (Supabase)** through SQLAlchemy. On first run the app creates the `surf_sessions` table with SQL and seeds it from the CSV; new sessions are written with `to_sql` and read back with `read_sql`. Without a database URL it falls back to the local CSV.
+
 ## Project structure
 ```
 surf_app.py            # Streamlit UI (entry point)
-data_handler.py        # Open-Meteo API calls, feature engineering, CSV storage
+data_handler.py        # Open-Meteo API calls, feature engineering, Postgres/CSV storage
 model_engine.py        # Preprocessing, Random Forest training + CV, prediction, LLM prompt
 charts.py              # Plotly figures
 wind_map_component.py  # Beach map with wind arrow
@@ -72,4 +72,6 @@ my_sessions_herzliya.csv  # The rated session dataset
 pip install -r requirements.txt
 streamlit run surf_app.py
 ```
-Optional: for AI-written reports, add `ANTHROPIC_API_KEY` to `.streamlit/secrets.toml`.
+Optional settings in `.streamlit/secrets.toml`:
+- `[database] url = "postgresql://..."` (or the `SURF_DB_URL` environment variable) to store sessions in Postgres instead of the CSV.
+- `ANTHROPIC_API_KEY` for AI-written reports.
